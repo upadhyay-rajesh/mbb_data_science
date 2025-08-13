@@ -1,0 +1,59 @@
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_USER = credentials('dockerhub-username')
+        DOCKERHUB_PASS = credentials('dockerhub-password')
+        ACR_NAME       = "myacrname"
+        ACR_LOGIN      = "myacrname.azurecr.io"
+        AZURE_SP_ID    = credentials('azure-sp-id')
+        AZURE_SP_PASS  = credentials('azure-sp-pass')
+        AZURE_TENANT   = credentials('azure-tenant-id')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', url: 'https://github.com/YOUR_GITHUB_USERNAME/hello-fastapi.git'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh 'docker build -t hello-fastapi:latest .'
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                sh """
+                    echo $DOCKERHUB_PASS | docker login -u $DOCKERHUB_USER --password-stdin
+                    docker tag hello-fastapi:latest $DOCKERHUB_USER/hello-fastapi:latest
+                    docker push $DOCKERHUB_USER/hello-fastapi:latest
+                """
+            }
+        }
+
+        stage('Push to ACR') {
+            steps {
+                sh """
+                    az login --service-principal \
+                        -u $AZURE_SP_ID \
+                        -p $AZURE_SP_PASS \
+                        --tenant $AZURE_TENANT
+
+                    az acr login --name $ACR_NAME
+
+                    docker tag hello-fastapi:latest $ACR_LOGIN/hello-fastapi:latest
+                    docker push $ACR_LOGIN/hello-fastapi:latest
+                """
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout || true'
+        }
+    }
+}
